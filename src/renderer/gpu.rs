@@ -39,43 +39,61 @@ pub struct GpuContext {
 }
 
 impl GpuContext {
-    pub async fn new(window: &Window, size: PhysicalSize<u32>, config: EngineConfig) -> Result<Self> {
+    pub async fn new(
+        window: &Window,
+        size: PhysicalSize<u32>,
+        config: EngineConfig,
+    ) -> Result<Self> {
         let instance = wgpu::Instance::default();
         let surface = unsafe {
             std::mem::transmute::<wgpu::Surface<'_>, wgpu::Surface<'static>>(
-                instance.create_surface(window).context("falha criando surface")?
+                instance
+                    .create_surface(window)
+                    .context("falha criando surface")?,
             )
         };
 
-        let adapter = instance.request_adapter(&wgpu::RequestAdapterOptions {
-            power_preference: wgpu::PowerPreference::HighPerformance,
-            compatible_surface: Some(&surface),
-            force_fallback_adapter: false,
-        }).await.context("nenhum adapter compatível")?;
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::HighPerformance,
+                compatible_surface: Some(&surface),
+                force_fallback_adapter: false,
+            })
+            .await
+            .context("nenhum adapter compatível")?;
 
         let adapter_features = adapter.features();
         let mut requested = wgpu::Features::empty();
 
-        if config.enable_subgroups_if_available && adapter_features.contains(wgpu::Features::SUBGROUP) {
+        if config.enable_subgroups_if_available
+            && adapter_features.contains(wgpu::Features::SUBGROUP)
+        {
             requested |= wgpu::Features::SUBGROUP;
         }
-        if config.enable_ray_query_if_available && adapter_features.contains(wgpu::Features::EXPERIMENTAL_RAY_QUERY) {
+        if config.enable_ray_query_if_available
+            && adapter_features.contains(wgpu::Features::EXPERIMENTAL_RAY_QUERY)
+        {
             requested |= wgpu::Features::EXPERIMENTAL_RAY_QUERY;
         }
 
         let limits = wgpu::Limits::default();
 
-        let (device, queue) = adapter.request_device(&wgpu::DeviceDescriptor {
-            label: Some("mini-nanite-lumen-device"),
-            required_features: requested,
-            required_limits: limits.clone(),
-            memory_hints: wgpu::MemoryHints::Performance,
-            experimental_features: wgpu::ExperimentalFeatures::disabled(),
-            trace: wgpu::Trace::Off,
-        }).await?;
+        let (device, queue) = adapter
+            .request_device(&wgpu::DeviceDescriptor {
+                label: Some("mini-nanite-lumen-device"),
+                required_features: requested,
+                required_limits: limits.clone(),
+                memory_hints: wgpu::MemoryHints::Performance,
+                experimental_features: wgpu::ExperimentalFeatures::disabled(),
+                trace: wgpu::Trace::Off,
+            })
+            .await?;
 
         let caps = surface.get_capabilities(&adapter);
-        let format = caps.formats.iter().copied()
+        let format = caps
+            .formats
+            .iter()
+            .copied()
             .find(|f| f.is_srgb())
             .unwrap_or(caps.formats[0]);
 
@@ -95,14 +113,14 @@ impl GpuContext {
             label: Some("linear-sampler"),
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
-            mipmap_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
             ..Default::default()
         });
         let sampler_nearest = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("nearest-sampler"),
             mag_filter: wgpu::FilterMode::Nearest,
             min_filter: wgpu::FilterMode::Nearest,
-            mipmap_filter: wgpu::FilterMode::Nearest,
+            mipmap_filter: wgpu::MipmapFilterMode::Nearest,
             ..Default::default()
         });
 
@@ -131,10 +149,11 @@ impl GpuContext {
 
     pub fn shader(&self, path: &str) -> wgpu::ShaderModule {
         let source = std::fs::read_to_string(path).expect("shader WGSL não encontrado");
-        self.device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some(path),
-            source: wgpu::ShaderSource::Wgsl(source.into()),
-        })
+        self.device
+            .create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some(path),
+                source: wgpu::ShaderSource::Wgsl(source.into()),
+            })
     }
 }
 
@@ -148,12 +167,22 @@ pub struct HistoryPair {
 
 impl HistoryPair {
     pub fn current(&self) -> &wgpu::TextureView {
-        if self.ping { &self.a_view } else { &self.b_view }
+        if self.ping {
+            &self.a_view
+        } else {
+            &self.b_view
+        }
     }
     pub fn previous(&self) -> &wgpu::TextureView {
-        if self.ping { &self.b_view } else { &self.a_view }
+        if self.ping {
+            &self.b_view
+        } else {
+            &self.a_view
+        }
     }
-    pub fn swap(&mut self) { self.ping = !self.ping; }
+    pub fn swap(&mut self) {
+        self.ping = !self.ping;
+    }
 }
 
 pub struct FrameTargets {
@@ -167,14 +196,26 @@ pub struct FrameTargets {
     pub moments: HistoryPair,
     pub svgf_ping: HistoryPair,
     pub probe_grid: wgpu::TextureView,
+    pub procedural_material: wgpu::TextureView,
+    pub fluid_sdf: wgpu::TextureView,
 }
 
 impl FrameTargets {
     pub fn new(ctx: &GpuContext, size: PhysicalSize<u32>) -> Self {
-        fn make_tex(ctx: &GpuContext, size: PhysicalSize<u32>, format: wgpu::TextureFormat, usage: wgpu::TextureUsages, label: &str) -> (wgpu::Texture, wgpu::TextureView) {
+        fn make_tex(
+            ctx: &GpuContext,
+            size: PhysicalSize<u32>,
+            format: wgpu::TextureFormat,
+            usage: wgpu::TextureUsages,
+            label: &str,
+        ) -> (wgpu::Texture, wgpu::TextureView) {
             let tex = ctx.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some(label),
-                size: wgpu::Extent3d { width: size.width.max(1), height: size.height.max(1), depth_or_array_layers: 1 },
+                size: wgpu::Extent3d {
+                    width: size.width.max(1),
+                    height: size.height.max(1),
+                    depth_or_array_layers: 1,
+                },
                 mip_level_count: 1,
                 sample_count: 1,
                 dimension: wgpu::TextureDimension::D2,
@@ -186,21 +227,82 @@ impl FrameTargets {
             (tex, view)
         }
 
-        fn make_pair(ctx: &GpuContext, size: PhysicalSize<u32>, format: wgpu::TextureFormat, label: &str) -> HistoryPair {
-            let (a, a_view) = make_tex(ctx, size, format, wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT, &format!("{label}-a"));
-            let (b, b_view) = make_tex(ctx, size, format, wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT, &format!("{label}-b"));
-            HistoryPair { a, b, a_view, b_view, ping: true }
+        fn make_pair(
+            ctx: &GpuContext,
+            size: PhysicalSize<u32>,
+            format: wgpu::TextureFormat,
+            label: &str,
+        ) -> HistoryPair {
+            let (a, a_view) = make_tex(
+                ctx,
+                size,
+                format,
+                wgpu::TextureUsages::TEXTURE_BINDING
+                    | wgpu::TextureUsages::STORAGE_BINDING
+                    | wgpu::TextureUsages::RENDER_ATTACHMENT,
+                &format!("{label}-a"),
+            );
+            let (b, b_view) = make_tex(
+                ctx,
+                size,
+                format,
+                wgpu::TextureUsages::TEXTURE_BINDING
+                    | wgpu::TextureUsages::STORAGE_BINDING
+                    | wgpu::TextureUsages::RENDER_ATTACHMENT,
+                &format!("{label}-b"),
+            );
+            HistoryPair {
+                a,
+                b,
+                a_view,
+                b_view,
+                ping: true,
+            }
         }
 
-        let (_, depth) = make_tex(ctx, size, wgpu::TextureFormat::R32Float, wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::STORAGE_BINDING, "depth");
-        let (_, normal) = make_tex(ctx, size, wgpu::TextureFormat::Rgba16Float, wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::STORAGE_BINDING, "normal");
-        let (_, albedo) = make_tex(ctx, size, wgpu::TextureFormat::Rgba8Unorm, wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::STORAGE_BINDING, "albedo");
-        let (_, material) = make_tex(ctx, size, wgpu::TextureFormat::Rgba16Float, wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::STORAGE_BINDING, "material");
-        let (_, motion) = make_tex(ctx, size, wgpu::TextureFormat::Rg16Float, wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::STORAGE_BINDING, "motion");
+        let (_, depth) = make_tex(
+            ctx,
+            size,
+            wgpu::TextureFormat::R32Float,
+            wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::STORAGE_BINDING,
+            "depth",
+        );
+        let (_, normal) = make_tex(
+            ctx,
+            size,
+            wgpu::TextureFormat::Rgba16Float,
+            wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::STORAGE_BINDING,
+            "normal",
+        );
+        let (_, albedo) = make_tex(
+            ctx,
+            size,
+            wgpu::TextureFormat::Rgba8Unorm,
+            wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::STORAGE_BINDING,
+            "albedo",
+        );
+        let (_, material) = make_tex(
+            ctx,
+            size,
+            wgpu::TextureFormat::Rgba16Float,
+            wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::STORAGE_BINDING,
+            "material",
+        );
+        let (_, motion) = make_tex(
+            ctx,
+            size,
+            wgpu::TextureFormat::Rg16Float,
+            wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::STORAGE_BINDING,
+            "motion",
+        );
 
         let probe = ctx.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("probe-grid"),
-            size: wgpu::Extent3d { width: 24, height: 12, depth_or_array_layers: 24 },
+            size: wgpu::Extent3d {
+                width: 24,
+                height: 12,
+                depth_or_array_layers: 24,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D3,
@@ -209,6 +311,20 @@ impl FrameTargets {
             view_formats: &[],
         });
         let probe_grid = probe.create_view(&wgpu::TextureViewDescriptor::default());
+        let (_, procedural_material) = make_tex(
+            ctx,
+            size,
+            wgpu::TextureFormat::Rgba16Float,
+            wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::STORAGE_BINDING,
+            "procedural-material",
+        );
+        let (_, fluid_sdf) = make_tex(
+            ctx,
+            size,
+            wgpu::TextureFormat::R16Float,
+            wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::STORAGE_BINDING,
+            "fluid-sdf",
+        );
 
         Self {
             depth,
@@ -221,6 +337,8 @@ impl FrameTargets {
             moments: make_pair(ctx, size, wgpu::TextureFormat::Rg16Float, "moments"),
             svgf_ping: make_pair(ctx, size, wgpu::TextureFormat::Rgba16Float, "svgf"),
             probe_grid,
+            procedural_material,
+            fluid_sdf,
         }
     }
 
@@ -250,7 +368,11 @@ impl SceneGpu {
             ctx.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),
                 size,
-                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::INDIRECT | wgpu::BufferUsages::VERTEX,
+                usage: wgpu::BufferUsages::COPY_DST
+                    | wgpu::BufferUsages::STORAGE
+                    | wgpu::BufferUsages::COPY_SRC
+                    | wgpu::BufferUsages::INDIRECT
+                    | wgpu::BufferUsages::VERTEX,
                 mapped_at_creation: false,
             })
         }
@@ -276,15 +398,27 @@ impl SceneGpu {
     pub fn upload_scene(&self, ctx: &GpuContext, scene: &Scene) {
         let mats = scene.gpu_materials();
         let inst = scene.gpu_instances();
-        ctx.queue.write_buffer(&self.materials, 0, bytemuck::cast_slice(&mats));
-        ctx.queue.write_buffer(&self.instances, 0, bytemuck::cast_slice(&inst));
-        ctx.queue.write_buffer(&self.meshlets, 0, bytemuck::cast_slice(&scene.gpu_meshlets));
-        ctx.queue.write_buffer(&self.meshlet_vertices, 0, bytemuck::cast_slice(&scene.meshlet_vertices));
-        ctx.queue.write_buffer(&self.meshlet_triangles, 0, bytemuck::cast_slice(&scene.meshlet_triangles));
+        ctx.queue
+            .write_buffer(&self.materials, 0, bytemuck::cast_slice(&mats));
+        ctx.queue
+            .write_buffer(&self.instances, 0, bytemuck::cast_slice(&inst));
+        ctx.queue
+            .write_buffer(&self.meshlets, 0, bytemuck::cast_slice(&scene.gpu_meshlets));
+        ctx.queue.write_buffer(
+            &self.meshlet_vertices,
+            0,
+            bytemuck::cast_slice(&scene.meshlet_vertices),
+        );
+        ctx.queue.write_buffer(
+            &self.meshlet_triangles,
+            0,
+            bytemuck::cast_slice(&scene.meshlet_triangles),
+        );
     }
 
     pub fn upload_camera(&self, ctx: &GpuContext, camera: &Camera, width: u32, height: u32) {
         let uniform = camera.uniform(width, height);
-        ctx.queue.write_buffer(&self.camera, 0, bytemuck::bytes_of(&uniform));
+        ctx.queue
+            .write_buffer(&self.camera, 0, bytemuck::bytes_of(&uniform));
     }
 }

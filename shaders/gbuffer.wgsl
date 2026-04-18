@@ -1,4 +1,3 @@
-
 struct Camera {
     view: mat4x4<f32>,
     proj: mat4x4<f32>,
@@ -26,47 +25,94 @@ struct Hit {
     valid: bool,
 };
 
+struct SdfSample {
+    dist: f32,
+    albedo: vec3<f32>,
+    material: vec4<f32>,
+};
+
 fn ray_dir(uv: vec2<f32>) -> vec3<f32> {
     let ndc = vec4<f32>(uv * 2.0 - 1.0, 1.0, 1.0);
     let view = cam.inv_proj * ndc;
     let dir_view = normalize(vec3<f32>(view.xy, -1.0));
-    let dir_world = normalize((cam.inv_view * vec4<f32>(dir_view, 0.0)).xyz);
-    return dir_world;
+    return normalize((cam.inv_view * vec4<f32>(dir_view, 0.0)).xyz);
 }
 
-fn plane_hit(ro: vec3<f32>, rd: vec3<f32>, y: f32) -> Hit {
-    let denom = rd.y;
-    if (abs(denom) < 1e-4) {
-        return Hit(1e9, vec3<f32>(0.0), vec3<f32>(0.0), vec4<f32>(0.0), false);
+fn sdf_sphere(p: vec3<f32>, c: vec3<f32>, r: f32) -> f32 {
+    return length(p - c) - r;
+}
+
+fn sdf_box(p: vec3<f32>, c: vec3<f32>, b: vec3<f32>) -> f32 {
+    let q = abs(p - c) - b;
+    return length(max(q, vec3<f32>(0.0))) + min(max(q.x, max(q.y, q.z)), 0.0);
+}
+
+fn sdf_torus(p: vec3<f32>, c: vec3<f32>, t: vec2<f32>) -> f32 {
+    let q = vec2<f32>(length((p - c).xz) - t.x, (p - c).y);
+    return length(q) - t.y;
+}
+
+fn merge(a: SdfSample, b: SdfSample) -> SdfSample {
+    if (b.dist < a.dist) {
+        return b;
     }
-    let t = (y - ro.y) / denom;
-    if (t <= 0.0) {
-        return Hit(1e9, vec3<f32>(0.0), vec3<f32>(0.0), vec4<f32>(0.0), false);
-    }
-    let p = ro + rd * t;
+    return a;
+}
+
+fn scene_sdf(p: vec3<f32>) -> SdfSample {
+    var s = SdfSample(1e6, vec3<f32>(0.0), vec4<f32>(0.0));
+
+    // chão implícito (y + 0.5 = 0)
     let checker = select(0.18, 0.82, (i32(floor(p.x)) + i32(floor(p.z))) & 1 == 0);
-    return Hit(t, vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(checker), vec4<f32>(0.85, 0.0, 0.0, 1.5), true);
+    s = merge(s, SdfSample(p.y + 0.5, vec3<f32>(checker), vec4<f32>(0.85, 0.0, 0.0, 1.5)));
+
+    s = merge(s, SdfSample(
+        sdf_sphere(p, vec3<f32>(0.0, 1.6, 0.0), 2.0),
+        vec3<f32>(0.98, 0.99, 1.0),
+        vec4<f32>(0.02, 0.0, 1.0, 1.45),
+    ));
+
+    s = merge(s, SdfSample(
+        sdf_box(p, vec3<f32>(-3.2, 1.0, -1.8), vec3<f32>(0.9, 0.9, 0.9)),
+        vec3<f32>(0.88, 0.52, 0.24),
+        vec4<f32>(0.2, 1.0, 0.0, 1.5),
+    ));
+
+    s = merge(s, SdfSample(
+        sdf_torus(p, vec3<f32>(3.7, 1.0, 1.0), vec2<f32>(0.85, 0.3)),
+        vec3<f32>(1.0, 1.0, 1.0),
+        vec4<f32>(1.0, 0.0, 0.0, 1.0),
+    ));
+
+    return s;
 }
 
-fn sphere_hit(ro: vec3<f32>, rd: vec3<f32>, c: vec3<f32>, r: f32, albedo: vec3<f32>, material: vec4<f32>) -> Hit {
-    let oc = ro - c;
-    let b = dot(oc, rd);
-    let c0 = dot(oc, oc) - r * r;
-    let h = b * b - c0;
-    if (h < 0.0) {
-        return Hit(1e9, vec3<f32>(0.0), vec3<f32>(0.0), vec4<f32>(0.0), false);
+fn calc_normal(p: vec3<f32>) -> vec3<f32> {
+    let e = 0.0015;
+    let x = scene_sdf(p + vec3<f32>(e, 0.0, 0.0)).dist - scene_sdf(p - vec3<f32>(e, 0.0, 0.0)).dist;
+    let y = scene_sdf(p + vec3<f32>(0.0, e, 0.0)).dist - scene_sdf(p - vec3<f32>(0.0, e, 0.0)).dist;
+    let z = scene_sdf(p + vec3<f32>(0.0, 0.0, e)).dist - scene_sdf(p - vec3<f32>(0.0, 0.0, e)).dist;
+    return normalize(vec3<f32>(x, y, z));
+}
+
+fn raymarch(ro: vec3<f32>, rd: vec3<f32>) -> Hit {
+    var t = 0.0;
+    var best = scene_sdf(ro);
+
+    for (var i = 0; i < 128; i = i + 1) {
+        let p = ro + rd * t;
+        best = scene_sdf(p);
+        if (best.dist < 0.001) {
+            let n = calc_normal(p);
+            return Hit(t, n, best.albedo, best.material, true);
+        }
+        t = t + best.dist;
+        if (t > 120.0) {
+            break;
+        }
     }
-    let s = sqrt(h);
-    var t = -b - s;
-    if (t <= 0.0) {
-        t = -b + s;
-    }
-    if (t <= 0.0) {
-        return Hit(1e9, vec3<f32>(0.0), vec3<f32>(0.0), vec4<f32>(0.0), false);
-    }
-    let p = ro + rd * t;
-    let n = normalize(p - c);
-    return Hit(t, n, albedo, material, true);
+
+    return Hit(1e9, vec3<f32>(0.0), vec3<f32>(0.0), vec4<f32>(0.0), false);
 }
 
 @compute @workgroup_size(8, 8, 1)
@@ -77,19 +123,7 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let uv = (vec2<f32>(gid.xy) + 0.5) / vec2<f32>(size);
     let ro = cam.position.xyz;
     let rd = ray_dir(uv);
-
-    var best = Hit(1e9, vec3<f32>(0.0), vec3<f32>(0.0), vec4<f32>(0.0), false);
-    let ground = plane_hit(ro, rd, -0.5);
-    if (ground.valid && ground.t < best.t) { best = ground; }
-
-    let s0 = sphere_hit(ro, rd, vec3<f32>(0.0, 1.6, 0.0), 2.0, vec3<f32>(0.98, 0.99, 1.0), vec4<f32>(0.02, 0.0, 1.0, 1.45));
-    if (s0.valid && s0.t < best.t) { best = s0; }
-
-    let s1 = sphere_hit(ro, rd, vec3<f32>(-3.0, 1.0, -2.0), 1.1, vec3<f32>(0.90, 0.72, 0.35), vec4<f32>(0.14, 1.0, 0.0, 1.5));
-    if (s1.valid && s1.t < best.t) { best = s1; }
-
-    let s2 = sphere_hit(ro, rd, vec3<f32>(4.0, 1.0, 1.0), 0.9, vec3<f32>(1.0, 1.0, 1.0), vec4<f32>(1.0, 0.0, 0.0, 1.0));
-    if (s2.valid && s2.t < best.t) { best = s2; }
+    let best = raymarch(ro, rd);
 
     if (!best.valid) {
         textureStore(depth_tex, vec2<i32>(gid.xy), vec4<f32>(1e9, 0.0, 0.0, 0.0));

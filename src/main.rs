@@ -4,6 +4,7 @@ mod camera;
 mod config;
 mod debug_tools;
 mod editor;
+mod engine;
 mod gi;
 mod materials;
 mod math;
@@ -14,6 +15,7 @@ mod scene;
 mod scene_graph;
 mod scene_query;
 mod streaming;
+mod universal;
 
 use anyhow::Result;
 use app::App;

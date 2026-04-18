@@ -243,7 +243,8 @@ impl SceneImporter {
         Mesh {
             positions: mesh.vertices.iter().map(|v| Vec3::from_array(*v)).collect(),
             normals: mesh.normals.iter().map(|n| Vec3::from_array(*n)).collect(),
-            uvs: mesh.uvs.iter().map(|uv| Vec2::from_array(*uv)).collect(),
+            tangents: vec![glam::Vec4::new(1.0, 0.0, 0.0, 1.0); mesh.vertices.len()],
+            uvs: mesh.uvs.clone(),
             indices: mesh.indices.clone(),
         }
     }

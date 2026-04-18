@@ -105,7 +105,7 @@ impl Scene {
                 entities.push(Entity {
                     prev_transform: transform,
                     transform,
-                    material_index: if (x + z).abs() % 7 == 0 { 1 } else { 0 },
+                    material_index: if ((x as i32) + (z as i32)).abs() % 7 == 0 { 1 } else { 0 },
                     meshlet_offset: 0,
                     meshlet_count: gpu_meshlets.len() as u32,
                     flags: 0,

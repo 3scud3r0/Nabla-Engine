@@ -166,10 +166,15 @@ impl EditorState {
     }
 }
 
-#[derive(Default)]
 pub struct EditorRuntime {
     pub state: EditorState,
     pub active_graph: Option<MaterialGraph>,
+}
+
+impl Default for EditorRuntime {
+    fn default() -> Self {
+        Self::with_default_state()
+    }
 }
 
 impl EditorRuntime {
