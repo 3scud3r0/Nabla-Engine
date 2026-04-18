@@ -21,8 +21,8 @@ impl CullingPass {
         let shader = ctx.shader("shaders/meshlet_cull.wgsl");
         let pipeline_layout = ctx.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("meshlet-cull-pipeline-layout"),
-            bind_group_layouts: &[&layout],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
         });
 
         let pipeline = ctx.device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
@@ -82,8 +82,8 @@ impl GBufferPass {
         let shader = ctx.shader("shaders/gbuffer.wgsl");
         let pipeline_layout = ctx.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("gbuffer-layout"),
-            bind_group_layouts: &[&layout],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
         });
         let pipeline = ctx.device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some("gbuffer-pipeline"),
@@ -143,8 +143,8 @@ impl DirectLightingPass {
         let shader = ctx.shader("shaders/direct_lighting.wgsl");
         let pipeline_layout = ctx.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("direct-light-layout"),
-            bind_group_layouts: &[&layout],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
         });
 
         let pipeline = ctx.device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
@@ -202,8 +202,8 @@ impl ProbeInjectPass {
         let shader = ctx.shader("shaders/probe_inject.wgsl");
         let pipeline_layout = ctx.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("probe-inject-layout"),
-            bind_group_layouts: &[&layout],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
         });
 
         let pipeline = ctx.device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
@@ -262,8 +262,8 @@ impl TemporalPass {
         let shader = ctx.shader("shaders/temporal_reproject.wgsl");
         let pipeline_layout = ctx.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("temporal-layout"),
-            bind_group_layouts: &[&layout],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
         });
         let pipeline = ctx.device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some("temporal-pipeline"),
@@ -324,8 +324,8 @@ impl SvgfPass {
         let moments_shader = ctx.shader("shaders/svgf_moments.wgsl");
         let moments_layout_pipeline = ctx.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("svgf-moments-layout"),
-            bind_group_layouts: &[&moments_layout],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[Some(&moments_layout)],
+            immediate_size: 0,
         });
         let moments_pipeline = ctx.device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some("svgf-moments-pipeline"),
@@ -351,8 +351,8 @@ impl SvgfPass {
         let atrous_shader = ctx.shader("shaders/svgf_atrous.wgsl");
         let atrous_layout_pipeline = ctx.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("svgf-atrous-layout"),
-            bind_group_layouts: &[&atrous_layout],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[Some(&atrous_layout)],
+            immediate_size: 0,
         });
         let atrous_pipeline = ctx.device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some("svgf-atrous-pipeline"),
@@ -430,8 +430,8 @@ impl CompositePass {
         let shader = ctx.shader("shaders/composite.wgsl");
         let pipeline_layout = ctx.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("composite-layout"),
-            bind_group_layouts: &[&layout],
-            push_constant_ranges: &[],
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
         });
 
         let pipeline = ctx.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -456,7 +456,7 @@ impl CompositePass {
             primitive: wgpu::PrimitiveState::default(),
             depth_stencil: None,
             multisample: wgpu::MultisampleState::default(),
-            multiview: None,
+            multiview_mask: None,
             cache: None,
         });
 
@@ -484,6 +484,7 @@ impl CompositePass {
             depth_stencil_attachment: None,
             timestamp_writes: None,
             occlusion_query_set: None,
+            multiview_mask: None,
         });
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &bind, &[]);
